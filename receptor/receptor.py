@@ -78,11 +78,18 @@ def _start_receiver() -> tuple[CableStreamPlayer, UdpAudioReceiver]:
     return player, receiver
 
 
+def _wait_until_finished(finished: threading.Event) -> None:
+    """Espera en el hilo principal para poder atender Ctrl+C."""
+    while not finished.wait(timeout=0.2):
+        pass
+
+
 def _listen() -> None:
     """Atiende al emisor y mantiene la bandeja hasta que el usuario pare."""
     player, receiver = _start_receiver()
     failure: list[BaseException] = []
     worker: threading.Thread | None = None
+    finished = threading.Event()
     tray = TrayApp(
         on_stop=receiver.close,
         log_path=log_file_path(),
@@ -95,6 +102,7 @@ def _listen() -> None:
         except BaseException as error:
             failure.append(error)
         finally:
+            finished.set()
             tray.stop()
 
     def setup(icon: Any) -> None:
@@ -104,7 +112,8 @@ def _listen() -> None:
         worker.start()
 
     try:
-        tray.run(setup=setup)
+        tray.start(setup=setup)
+        _wait_until_finished(finished)
     finally:
         tray.stop()
         receiver.close()

@@ -42,6 +42,11 @@ class FakeIcon:
     def run(self, *, setup=None) -> None:
         self.setup = setup
 
+    def run_detached(self, *, setup=None) -> None:
+        self.setup = setup
+        if setup is not None:
+            setup(self)
+
     def stop(self) -> None:
         self.stop_calls += 1
 
@@ -106,6 +111,15 @@ class TrayAppTest(unittest.TestCase):
             ],
         )
         self.assertTrue(icon.menu.items[0].default)
+
+    def test_start_runs_detached_and_invokes_setup(self) -> None:
+        setup = mock.Mock()
+        with mock.patch.dict(sys.modules, {"pystray": fake_pystray()}):
+            with mock.patch.object(tray, "_load_tray_image", return_value=object()):
+                app = self._make_app()
+                app.start(setup=setup)
+
+        setup.assert_called_once_with(app._icon)
 
     def test_open_log_opens_existing_file_by_default(self) -> None:
         self.log_path.write_text("contenido", encoding="utf-8")

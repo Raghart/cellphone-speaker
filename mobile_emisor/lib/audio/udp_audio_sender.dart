@@ -7,6 +7,7 @@ import 'package:record/record.dart';
 import 'audio_error.dart';
 import 'audio_level.dart';
 import 'audio_protocol.dart';
+import 'heartbeat.dart';
 import 'link_metrics.dart';
 import 'pcm_packetizer.dart';
 
@@ -47,7 +48,7 @@ Future<DiscoveredReceiver?> discoverReceiver({
           return;
         }
         final datagram = activeSocket.receive();
-        if (datagram != null && _isPong(datagram.data)) {
+        if (datagram != null && isPongPacket(datagram.data)) {
           if (!response.isCompleted) {
             response.complete(
               DiscoveredReceiver(
@@ -116,9 +117,8 @@ class AudioUdpSender {
   final StreamController<double> _audioLevel =
       StreamController<double>.broadcast();
   final AudioLevelMeter _levelMeter = AudioLevelMeter();
-  final Stopwatch _sinceLastPong = Stopwatch();
-  final Stopwatch _metricsClock = Stopwatch();
-  final LinkMetricsTracker _metricsTracker = LinkMetricsTracker();
+  final Stopwatch _clock = Stopwatch();
+  final HeartbeatMonitor _heartbeat = HeartbeatMonitor();
 
   RawDatagramSocket? _socket;
   InternetAddress? _receiverAddress;
@@ -128,7 +128,6 @@ class AudioUdpSender {
   StreamSubscription<RawSocketEvent>? _socketSubscription;
   Timer? _heartbeatTimer;
   bool _isStreaming = false;
-  bool _connectionLostNotified = false;
   bool _disposed = false;
 
   bool get isStreaming => _isStreaming;
@@ -200,14 +199,14 @@ class AudioUdpSender {
       _receiverPort = port;
       _packetizer = PcmPacketizer(AudioProtocol.bytesPerPacket);
       _isStreaming = true;
-      _connectionLostNotified = false;
-      _sinceLastPong
+      _clock
         ..reset()
         ..start();
-      _metricsTracker.reset();
-      _metricsClock
-        ..reset()
-        ..start();
+      _heartbeat.start(
+        nowMs: 0,
+        receiverAddress: receiverAddress,
+        receiverPort: port,
+      );
       _levelMeter.reset();
       _linkMetrics.add(AudioLinkMetrics.empty);
       _audioLevel.add(0);
@@ -216,7 +215,7 @@ class AudioUdpSender {
         onError: (Object _) => _notifyConnectionLost(),
       );
       _heartbeatTimer = Timer.periodic(
-        const Duration(milliseconds: AudioProtocol.heartbeatIntervalMs),
+        Duration(milliseconds: _heartbeat.intervalMs),
         (_) => _sendHeartbeat(),
       );
       _audioSubscription = stream.listen(
@@ -269,14 +268,10 @@ class AudioUdpSender {
       _receiverPort = null;
       _packetizer?.reset();
       _packetizer = null;
-      _sinceLastPong
+      _clock
         ..stop()
         ..reset();
-      _metricsClock
-        ..stop()
-        ..reset();
-      _metricsTracker.reset();
-      _connectionLostNotified = false;
+      _heartbeat.stop();
       _levelMeter.reset();
       if (!_audioLevel.isClosed) {
         _audioLevel.add(0);
@@ -307,7 +302,7 @@ class AudioUdpSender {
         address == null ||
         port == null ||
         packetizer == null ||
-        _connectionLostNotified) {
+        _heartbeat.hasConnectionLost) {
       return;
     }
 
@@ -334,34 +329,37 @@ class AudioUdpSender {
       return;
     }
     final socket = _socket;
-    final address = _receiverAddress;
-    final port = _receiverPort;
-    if (socket == null || address == null || port == null) {
+    if (socket == null) {
       return;
     }
 
+    final nowMs = _clock.elapsedMilliseconds;
     Datagram? datagram;
     while ((datagram = socket.receive()) != null) {
       final response = datagram!;
-      if (_isPong(response.data) &&
-          response.address.address == address.address &&
-          response.port == port) {
-        _sinceLastPong
-          ..reset()
-          ..start();
-        _metricsTracker.onPongReceived(_metricsClock.elapsedMilliseconds);
+      final accepted = _heartbeat.handleDatagram(
+        data: response.data,
+        address: response.address,
+        port: response.port,
+        nowMs: nowMs,
+      );
+      if (accepted) {
         _emitLinkMetrics();
       }
     }
   }
 
   void _sendHeartbeat() {
-    if (!_isStreaming || _connectionLostNotified) {
+    if (!_isStreaming) {
       return;
     }
-    if (_sinceLastPong.elapsedMilliseconds >=
-        AudioProtocol.heartbeatTimeoutMs) {
-      _notifyConnectionLost();
+    final nowMs = _clock.elapsedMilliseconds;
+    final action = _heartbeat.onTick(nowMs);
+    if (action == HeartbeatTickAction.connectionLost) {
+      _emitConnectionLost();
+      return;
+    }
+    if (action != HeartbeatTickAction.sendPing) {
       return;
     }
 
@@ -378,21 +376,29 @@ class AudioUdpSender {
       _notifyConnectionLost();
       return;
     }
-    _metricsTracker.onPingSent(_metricsClock.elapsedMilliseconds);
+    _heartbeat.onPingSent(nowMs);
     _emitLinkMetrics();
   }
 
   void _emitLinkMetrics() {
     if (!_linkMetrics.isClosed) {
-      _linkMetrics.add(_metricsTracker.metrics);
+      _linkMetrics.add(_heartbeat.metrics);
     }
   }
 
   void _notifyConnectionLost() {
-    if (_disposed || _connectionLostNotified) {
+    if (_disposed) {
       return;
     }
-    _connectionLostNotified = true;
+    if (_heartbeat.markConnectionLost()) {
+      _emitConnectionLost();
+    }
+  }
+
+  void _emitConnectionLost() {
+    if (_disposed || _connectionLost.isClosed) {
+      return;
+    }
     _connectionLost.add(null);
   }
 }
@@ -404,16 +410,3 @@ InternetAddress _bindAddressFor(InternetAddress address) {
 }
 
 bool _isValidPort(int port) => port >= 1 && port <= 65535;
-
-bool _isPong(Uint8List data) {
-  const expected = AudioProtocol.pongPacket;
-  if (data.length != expected.length) {
-    return false;
-  }
-  for (var i = 0; i < expected.length; i++) {
-    if (data[i] != expected[i]) {
-      return false;
-    }
-  }
-  return true;
-}

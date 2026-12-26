@@ -36,6 +36,10 @@ class FakeTrayApp:
         if not self.stopped.wait(timeout=2.0):
             raise AssertionError("La bandeja no se detuvo tras terminar la recepción")
 
+    def start(self, *, setup=None) -> None:
+        assert setup is not None
+        setup(self.icon)
+
     def stop(self) -> None:
         self.stop_calls += 1
         self.stopped.set()
@@ -126,6 +130,22 @@ class ListenerTest(unittest.TestCase):
 
         with self.assertRaisesRegex(OSError, "socket roto"):
             receptor._listen()
+
+        receiver.close.assert_called()
+        player.close.assert_called_once_with()
+        player.report.assert_called_once_with()
+        self.assertGreaterEqual(FakeTrayApp.instances[-1].stop_calls, 1)
+
+    def test_keyboard_interrupt_while_waiting_closes_resources(self) -> None:
+        player, receiver, _player_cls, _receiver_cls = self._start()
+
+        with mock.patch.object(
+            receptor,
+            "_wait_until_finished",
+            side_effect=KeyboardInterrupt,
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                receptor._listen()
 
         receiver.close.assert_called()
         player.close.assert_called_once_with()

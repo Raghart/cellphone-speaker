@@ -2,7 +2,7 @@
 
 The receiver is the PC half of PocketMic. It is a Windows application that listens over UDP for the audio captured by the Android sender, answers its probe (`CSPKPING` → `CSPKPONG`) so the app can find it on the network, and plays the incoming PCM into VB-CABLE. That virtual device exposes the phone's microphone as `CABLE Output`, which Discord, OBS, Zoom or any other application can select as an input.
 
-While it runs, it shows a circular microphone icon in the Windows system tray. Double-click it to open the log; right-click it to open the log folder or stop the receiver. When run from source it logs to the console; the packaged `.exe` logs to `%LOCALAPPDATA%\PocketMic\receptor.log`. If it cannot start (for example, VB-CABLE is missing), the `.exe` shows a native Windows dialog box with the error.
+While it runs, it shows a circular microphone icon in the Windows system tray. Double-click it to open the log; right-click it to open the log folder or stop the receiver. The packaged `.exe` logs to `%LOCALAPPDATA%\PocketMic\receptor.log`. If it cannot start (for example, VB-CABLE is missing), the `.exe` shows a native Windows dialog box with the error.
 
 ## Requirements
 
@@ -60,6 +60,14 @@ cd receptor
 .\build_exe.ps1
 ```
 
+## Concurrency & buffering
+
+The receiver has to bridge two clocks that do not match: UDP packets arrive in bursts over WiFi, while VB-CABLE consumes audio at a fixed 48 kHz. `CableStreamPlayer` (in `receptor/audio/playback.py`) absorbs that mismatch with a shared buffer between two threads: the network thread appends complete 1920-byte packets to it, and PortAudio's audio callback copies frames out when the device needs them. Both threads access the buffer under the same lock, so neither blocks on the other's I/O. 
+
+Playback waits until 100 ms of audio is buffered before starting, so WiFi jitter does not cause glitches. If audio piles up, the buffer never grows past 500 ms: the oldest whole frames are dropped to keep latency bounded (drops are logged as a warning on shutdown).
+
+A callback is used instead of a blocking write because `sounddevice`'s blocking API is not supported by WDM-KS, the host API through which VB-CABLE is often exposed, and because callbacks follow the device clock, which is what glitch-free playback needs. On the sender side, `PcmPacketizer` does the inverse job: it buffers leftover bytes from microphone chunks so it only emits full 1920-byte packets, keeping the receiver's filter and buffer frame-aligned.
+
 ## Log file
 
 The receiver only logs what helps diagnose the errors that might come up:
@@ -81,7 +89,7 @@ receptor/
 ├── receptor.py               # Single entry point: logging, receiver, tray and fatal errors
 ├── tray.py                   # pystray icon: open the log, open the log folder or stop the receiver
 ├── log_config.py             # Rotating log file at %LOCALAPPDATA%\PocketMic\receptor.log
-├── protocol.py               # Audio format and probe packets shared with the sender
+├── protocol.py               # Generated from ../protocol.json: audio format and probe packets
 ├── requirements.txt          # Python 3.12 dependencies (sounddevice, pystray, Pillow)
 ├── build_exe.ps1             # Builds dist\PocketMicReceptor.exe with PyInstaller
 ├── receptor.spec             # PyInstaller recipe: entry point, tray icon and bundled DLLs
