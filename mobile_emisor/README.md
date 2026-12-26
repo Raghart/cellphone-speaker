@@ -57,7 +57,7 @@ mobile_emisor/
 ├── android/              # Native Android project: manifest, permissions, Gradle and resources
 ├── assets/               # Bundled resources: WiFi Lottie animation, logo and splash images
 ├── design_samples/       # Figma mockup reference images (not bundled in the app)
-├── test/                 # Dart unit tests (packetizer, level, metrics, time and error mapping)
+├── test/                 # Dart unit tests (packetizer, level, metrics, heartbeat, time and error mapping)
 ├── pubspec.yaml          # Dependencies, assets and native splash configuration
 ├── analysis_options.yaml # flutter_lints rules
 └── AGENTS.md             # Guide for agents/contributors working on the sender

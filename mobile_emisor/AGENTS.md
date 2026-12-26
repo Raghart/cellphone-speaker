@@ -13,8 +13,9 @@ Contexto general y contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
 | `audio/pcm_packetizer.dart` | `PcmPacketizer`: acumula trozos arbitrarios y emite bloques de tamaño fijo. |
 | `audio/audio_level.dart` | `AudioLevelMeter` y `pcm16Level`/`pcm16Rms`: nivel de volumen actual (RMS en dBFS) suavizado a partir del PCM para el visualizador de audio de la UI. |
 | `audio/link_metrics.dart` | `AudioLinkMetrics` y `LinkMetricsTracker`: latencia, pérdida y calidad del enlace a partir del latido. |
+| `audio/heartbeat.dart` | `HeartbeatMonitor` e `isPongPacket()`: máquina de estados testeable del latido (ping por tick, timeout, validación de `CSPKPONG` por paquete y remitente, métricas y caída de conexión única), sin sockets ni timers propios. |
 | `audio/audio_error.dart` | `AudioSenderErrorKind` y `AudioSenderException`: categorías internas de error (permiso, micrófono, red, captura) con el detalle técnico solo para diagnóstico. |
-| `audio/udp_audio_sender.dart` | `discoverReceiver()` por broadcast y `AudioUdpSender` (captura + socket + envío + latido + métricas + nivel de audio). |
+| `audio/udp_audio_sender.dart` | `discoverReceiver()` por broadcast y `AudioUdpSender` (captura + socket + envío + cableado del latido con `HeartbeatMonitor` + métricas + nivel de audio). |
 | `background/foreground_task_service.dart` | Servicio en primer plano: inicializa el plugin y arranca/actualiza/detiene la notificación con el mensaje de streaming. |
 | `background/streaming_task_handler.dart` | `TaskHandler` mínimo del servicio y punto de entrada del isolate de la notificación; no tiene lógica de botones. |
 | `ui/emisor_page.dart` | Composición de la pantalla: observa al controlador y arma los widgets. Sin lógica de conexión. |
@@ -52,10 +53,13 @@ Contexto general y contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
    `PcmPacketizer` y cada paquete completo
    se envía al receptor. Los bytes sobrantes quedan para el siguiente trozo. El
    protocolo UDP no cambia: el nivel solo alimenta la UI.
-6. En paralelo, un `Timer.periodic` envía `CSPKPING` cada 1 s por el mismo
-   socket y escucha `CSPKPONG`. Si pasan 3 s sin respuesta (o falla el envío),
-   `AudioUdpSender` emite `connectionLost` una sola vez. Cada ping/pong también
-   actualiza `LinkMetricsTracker` y publica las métricas en `linkMetrics`.
+6. En paralelo, un `Timer.periodic` llama a `HeartbeatMonitor.onTick()` cada
+   1 s; si toca, `AudioUdpSender` envía `CSPKPING` por el mismo socket y pasa
+   cada datagrama recibido a `HeartbeatMonitor.handleDatagram()`. Si pasan
+   3 s sin respuesta válida (o falla el envío), el monitor marca la conexión
+   perdida una sola vez y `AudioUdpSender` emite `connectionLost`. Cada
+   ping/pong actualiza `LinkMetricsTracker` dentro del monitor y publica las
+   métricas en `linkMetrics`.
 7. `EmisorController` reacciona a `connectionLost`: pasa a `reconnecting`,
    detiene el envío, cambia la notificación a *Connection lost. Reconnecting…*
    y reintenta `discoverReceiver()` con espera creciente hasta recuperar al
@@ -212,14 +216,17 @@ Contexto general y contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
 ## Pruebas y verificación
 
 Se prueban el empaquetador, las constantes generadas del protocolo, el nivel de
-audio, las métricas del enlace, el formateo del tiempo de streaming y el mapeo
-de errores a mensajes seguros; no hay tests de socket ni de UI. El contrato vive
-en `../protocol.json`: si cambia, regenera con `python tools/generate_protocol.py`
-desde la raíz (CI verifica con `--check` que no haya desalineación).
+audio, las métricas del enlace, la máquina de estados del latido
+(`test/heartbeat_test.dart`: cadencia, timeout, reinicio por `CSPKPONG`,
+rechazo de pongs inválidos o de otro remitente, caída única y reset), el
+formateo del tiempo de streaming y el mapeo de errores a mensajes seguros; no
+hay tests de socket ni de UI. El contrato vive en `../protocol.json`: si
+cambia, regenera con `python tools/generate_protocol.py` desde la raíz (CI
+verifica con `--check` que no haya desalineación).
 
 ```bash
 cd mobile_emisor
-flutter test          # pcm_packetizer, audio_level, link_metrics, streaming_time y emisor_error
+flutter test          # pcm_packetizer, audio_level, link_metrics, heartbeat, streaming_time y emisor_error
 flutter analyze       # lints de flutter_lints (excluye build/ y android/)
 ```
 
