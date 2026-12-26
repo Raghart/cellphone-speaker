@@ -29,8 +29,9 @@ contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
    valida la salida; se registra el dispositivo elegido.
 3. Se abre `CableStreamPlayer` y `UdpAudioReceiver` en `0.0.0.0:5005` (fijos,
    sin CLI ni argumentos) y se registra la dirección de escucha.
-4. `receptor.py` muestra `TrayApp` (`tray.py`) en el hilo principal y lanza
-   `UdpAudioReceiver.serve_forever()` en un hilo de fondo. La bandeja está
+4. `receptor.py` inicia `TrayApp` (`tray.py`) en modo desacoplado y lanza
+   `UdpAudioReceiver.serve_forever()` en un hilo de fondo. El hilo principal
+   espera a que termine la recepción para poder atender Ctrl+C. La bandeja está
    activa mientras dura la recepción, también si Windows lanzó el `.exe` al
    arrancar. Su menú permite abrir el log, abrir su carpeta y detener el
    receptor; al detenerlo se cierra el socket, el hilo de recepción termina y
@@ -76,9 +77,10 @@ contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
   con el error.
 - **Sin CLI ni TTS:** la única versión solo escucha en `0.0.0.0:5005`; no hay
   argumentos, modo texto ni dependencia de PowerShell.
-- **Bandeja (`tray.py`):** `pystray` debe correr en el hilo principal (bucle de
-  mensajes de Windows), así que la recepción va en un hilo de fondo y la bandeja
-  principal se detiene cuando termina la recepción. El icono es una copia
+- **Bandeja (`tray.py`):** el bucle de mensajes de Windows de `pystray` corre
+  desacoplado en su propio hilo (`run_detached`) para que el hilo principal
+  quede libre y Ctrl+C detenga el receptor desde la consola; la recepción va en
+  otro hilo de fondo y la bandeja se detiene cuando termina la recepción. El icono es una copia
   circular propia en `receptor/assets/pocketMicLogo.png`; no se modifican las
   imágenes de `mobile_emisor/assets/logo/`. El primer ítem del menú es
   predeterminado (abre el log). Si no existe el log (ejecución desde código

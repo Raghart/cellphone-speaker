@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -50,6 +51,8 @@ class TrayApp:
         self._log_directory = log_directory
         self._icon_path = icon_path or tray_icon_path()
         self._icon: Any = None
+        self._started = False
+        self._ready = threading.Event()
 
     def run(self, *, setup: Callable[[Any], None] | None = None) -> None:
         """Muestra la bandeja y cede el hilo principal a su bucle de mensajes."""
@@ -57,9 +60,26 @@ class TrayApp:
             self._icon = self._create_icon()
         self._icon.run(setup=setup)
 
+    def start(self, *, setup: Callable[[Any], None] | None = None) -> None:
+        """Muestra la bandeja sin bloquear el hilo principal."""
+        if self._icon is None:
+            self._icon = self._create_icon()
+        self._ready.clear()
+
+        def mark_ready(icon: Any) -> None:
+            self._ready.set()
+            if setup is not None:
+                setup(icon)
+
+        self._icon.run_detached(setup=mark_ready)
+        self._started = True
+        self._ready.wait()
+
     def stop(self) -> None:
         """Quita el icono y termina el bucle de la bandeja."""
         if self._icon is not None:
+            if self._started and not self._ready.is_set():
+                self._ready.wait(timeout=5.0)
             self._icon.stop()
 
     def _create_icon(self) -> Any:

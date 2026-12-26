@@ -2,7 +2,7 @@
 
 The receiver is the PC half of PocketMic. It is a Windows application that listens over UDP for the audio captured by the Android sender, answers its probe (`CSPKPING` → `CSPKPONG`) so the app can find it on the network, and plays the incoming PCM into VB-CABLE. That virtual device exposes the phone's microphone as `CABLE Output`, which Discord, OBS, Zoom or any other application can select as an input.
 
-While it runs, it shows a circular microphone icon in the Windows system tray. Double-click it to open the log; right-click it to open the log folder or stop the receiver. When run from source it logs to the console; the packaged `.exe` logs to `%LOCALAPPDATA%\PocketMic\receptor.log`. If it cannot start (for example, VB-CABLE is missing), the `.exe` shows a native Windows dialog box with the error.
+While it runs, it shows a circular microphone icon in the Windows system tray. Double-click it to open the log; right-click it to open the log folder or stop the receiver. The packaged `.exe` logs to `%LOCALAPPDATA%\PocketMic\receptor.log`. If it cannot start (for example, VB-CABLE is missing), the `.exe` shows a native Windows dialog box with the error.
 
 ## Requirements
 
