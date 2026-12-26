@@ -37,3 +37,5 @@ The script uses only the Python standard library, validates the contract and der
 To verify they are in sync, run:
 
 `python tools/generate_protocol.py --check`
+
+[Back to the README →](../README.md#architecture-and-design)
