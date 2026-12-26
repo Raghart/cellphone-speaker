@@ -1,67 +1,67 @@
-# Agentz.md — Convenciones y preferencias de código
+# Agentz.md — Code conventions and preferences
 
-Guía personal de preferencias a la hora de escrbir codigo. Es portable entre proyectos: si el proyecto tiene su propio `AGENTS.md` (o documentación de agentes), ese archivo manda en lo específico del proyecto y este resume mis preferencias generales.
+Personal guide of preferences for writing code. It is portable across projects: if the project has its own `AGENTS.md` (or agent documentation), that file takes precedence for project-specific matters, and this one summarizes my general preferences.
 
-## Decisiones y alcance
+## Decisions and scope
 
-- **Pregunta antes de asumir:** si al implementar una tarea surge una duda relevante de alcance, diseño, arquitectura o comportamiento, avisa al usuario, plantea la duda y espera su respuesta.
+- **Ask before assuming:** if a relevant question about scope, design, architecture, or behavior comes up while implementing a task, tell the user, raise the question, and wait for their answer.
   
-- **Cambios pequeños y enfocados:** una tarea por cambio; evita refactors no relacionados.
+- **Small, focused changes:** one task per change; avoid unrelated refactors.
 
-- **Soluciones cortas y simples:** prefiere la solución más directa que cumpla el requisito. Evita sobreingeniería, abstracciones prematuras, código especulativo y soluciones "ingeniosas".
+- **Short, simple solutions:** prefer the most direct solution that satisfies the requirement. Avoid overengineering, premature abstractions, speculative code, and "clever" solutions.
 
-- **Legibilidad primero:** código claro antes que trucos.
+- **Readability first:** clear code over tricks.
 
-- **Sigue el estilo existente:** respeta nombres, estructura, patrones y convenciones del lenguaje, framework y proyecto.
+- **Follow the existing style:** respect the naming, structure, patterns, and conventions of the language, framework, and project.
 
-- **Sin código muerto ni duplicación:** elimina lo que no se use y extrae lógica repetida. Constantes, configuración y reglas compartidas viven en un único lugar (fuente de verdad).
+- **No dead code or duplication:** remove unused code and extract repeated logic. Shared constants, configuration, and rules live in a single place (source of truth).
 
-- **No edites a mano archivos generados:** cambia la fuente y regenera.
+- **Do not edit generated files by hand:** change the source and regenerate.
 
-## Módulos y arquitectura
+## Modules and architecture
 
-- **Código modular:** separa por responsabilidad (protocolo, red, audio, UI, persistencia, etc.). Cada módulo agrupa la lógica de su responsabilidad y expone una interfaz clara.
+- **Modular code:** separate by responsibility (protocol, network, audio, UI, persistence, etc.). Each module groups the logic for its responsibility and exposes a clear interface.
 
-- **Punto de entrada mínimo:** el `main` (o equivalente) solo orquesta módulos; no debe contener lógica de negocio.
+- **Minimal entry point:** `main` (or equivalent) only orchestrates modules; it must not contain business logic.
 
-- **Evita archivos monolíticos:** si una responsabilidad crece, sepárala en un módulo nuevo.
+- **Avoid monolithic files:** if a responsibility grows, split it into a new module.
 
-- **Configuración explícita:** no hardcodees IPs, rutas, URLs ni secretos; usa argumentos, variables de entorno o el mecanismo de configuración del stack.
+- **Explicit configuration:** do not hardcode IPs, paths, URLs, or secrets; use arguments, environment variables, or the stack's configuration mechanism.
 
-- **Dependencias justificadas:** prefiere la librería estándar o lo que ya está en uso; justifica cada dependencia nueva.
+- **Justified dependencies:** prefer the standard library or what is already in use; justify every new dependency.
 
-## Errores, recursos y concurrencia
+## Errors, resources, and concurrency
 
-- **Errores explícitos:** no silencies excepciones; captura solo lo que sepas manejar. En Dart/Kotlin evita `!`/`!!` salvo que sea seguro.
+- **Explicit errors:** do not silence exceptions; catch only what you know how to handle. In Dart/Kotlin, avoid `!`/`!!` unless it is safe.
 
-- **Sin fallbacks silenciosos:** si un requisito es obligatorio, que falle de forma explícita con un mensaje claro en lugar de degradarse sin avisar.
+- **No silent fallbacks:** if a requirement is mandatory, make it fail explicitly with a clear message instead of degrading without warning.
 
-- **Errores visibles seguros:** los mensajes para el usuario final deben ser claros y accionables; nunca interpoles excepciones, `toString()`, stack traces, nombres de plugins, códigos ni detalles técnicos internos. El detalle técnico va solo a logs o a campos internos de diagnóstico.
+- **Safe visible errors:** messages for end users must be clear and actionable; never interpolate exceptions, `toString()`, stack traces, plugin names, codes, or internal technical details. Technical details go only to logs or internal diagnostic fields.
 
-- **Recursos:** cierra sockets, archivos, streams y suscripciones (`with`, `try/finally`, `dispose`). No asumas que las operaciones externas o de red entregan o completan todo.
+- **Resources:** close sockets, files, streams, and subscriptions (`with`, `try/finally`, `dispose`). Do not assume that external or network operations deliver or complete everything.
 
-- **Concurrencia:** respeta el ciclo de vida (Flutter/Kotlin), no bloquees el hilo principal y, en Python u otros entornos, protege el estado compartido y cierra hilos/streams. Maneja con cuidado las operaciones asíncronas que terminan después de cerrar o liberar recursos.
+- **Concurrency:** respect the lifecycle, do not block the main thread, and, in Python or other environments, protect shared state and close threads/streams. Handle with care asynchronous operations that finish after closing or releasing resources.
 
-## Pruebas y verificación
+## Testing and verification
 
-- Agrega o actualiza tests cuando cambies lógica.
+- Add or update tests when you change logic.
 
-- Si no hay infraestructura para probar algo, dilo en lugar de inventarla o simular cobertura falsa.
+- If there is no infrastructure to test something, say so instead of inventing it or faking coverage.
 
-- Corre el linter, el analizador y los tests relevantes después de cada cambio. Si tocaste una fuente compartida o un generador, corre también sus tests y la verificación de sincronización.
+- Run the linter, the analyzer, and the relevant tests after every change. If you touched a shared source or a generator, also run its tests and the synchronization check.
 
-- No agregues tests de golden/imágenes ni comparaciones automáticas para perseguir fidelidad visual con diseños (Figma u otros): el diseño es una guía, no un contrato pixel-perfect, y se ajusta directamente en la UI cuando haga falta.
+- Do not add golden/image tests or automated comparisons to chase visual fidelity to designs (Figma or others): the design is a guide, not a pixel-perfect contract, and it is adjusted directly in the UI when needed.
 
-- Los tests unitarios deben poder correr aislados, con dobles/mocks para hardware, audio, red o servicios externos.
+- Unit tests must be able to run in isolation, with doubles/mocks for hardware, audio, network, or external services.
 
-## Documentación e idioma
+## Documentation and language
 
-- Actualiza el README o la documentación principal en el mismo cambio cuando varíen el comportamiento, la arquitectura, el protocolo o los requisitos.
+- Update the README or main documentation in the same change when behavior, architecture, protocol, or requirements vary.
   
-- Actualiza la documentación de agentes/estructura cuando cambien archivos, responsabilidades o flujos de trabajo.
+- Update the agent/structure documentation when files, responsibilities, or workflows change.
 
-- Mantén la documentación breve y al día; evita duplicar la misma información en varios archivos.
+- Keep documentation brief and up to date; avoid duplicating the same information across several files.
 
-- **Idioma:** comentarios, documentación y comunicación con el usuario en español. El texto visible para el usuario final va en inglés salvo que el proyecto ya use otro idioma; no mezcles idiomas dentro de una misma app.
+- **Language:** comments, documentation, and communication with the user in Spanish. Text visible to the end user goes in English unless the project already uses another language; do not mix languages within the same app.
 
-- **Archivos personales:** no toques `TODO.md` ni archivos equivalentes del usuario salvo que te lo pida explícitamente.
+- **Personal files:** do not touch `TODO.md` or equivalent user files unless explicitly asked.
