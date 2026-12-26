@@ -16,7 +16,7 @@ contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
 | `log_config.py` | Configura el log rotativo en `%LOCALAPPDATA%\PocketMic\receptor.log`. |
 | `receptor.spec` | Configuración de PyInstaller: un único `.exe` sin consola con el icono de bandeja incluido. |
 | `build_exe.ps1` | Script de Windows que genera `dist/PocketMicReceptor.exe`. |
-| `protocol.py` | Constantes del protocolo. Espejo de `mobile_emisor/lib/audio/audio_protocol.dart`. |
+| `protocol.py` | Constantes del protocolo, generadas desde `../protocol.json` (no editar a mano). |
 | `audio/vb_cable.py` | Busca, ordena, valida y elige la salida de VB-CABLE. |
 | `audio/playback.py` | `play_audio_bytes` (validación puntual) y `CableStreamPlayer` (flujo continuo con búfer). |
 | `net/udp_receiver.py` | Socket UDP, respuesta a `CSPKPING` y entrega del PCM al reproductor. |
@@ -125,6 +125,11 @@ underflow, reset), conversión de canales, flujo extremo a extremo con salida
 simulada, eventos de log del emisor, configuración de ruta/escritura del log y
 bandeja simulada (`test_tray.py`: menú, apertura de log/carpeta y parada sin
 `pystray`/Windows reales). El empaquetado real con PyInstaller no está cubierto.
+
+`protocol.py` se genera desde `../protocol.json`; si cambias el contrato, edita
+el JSON y ejecuta `python tools/generate_protocol.py` desde la raíz. La
+desalineación se detecta con `python tools/generate_protocol.py --check` y los
+tests de `tools/tests` (en CI).
 
 Prueba real con el Python de Windows: arranca `receptor/receptor.py`, envía
 audio con el emisor y revisa `%LOCALAPPDATA%\PocketMic\receptor.log`

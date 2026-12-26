@@ -81,7 +81,7 @@ receptor/
 ├── receptor.py               # Single entry point: logging, receiver, tray and fatal errors
 ├── tray.py                   # pystray icon: open the log, open the log folder or stop the receiver
 ├── log_config.py             # Rotating log file at %LOCALAPPDATA%\PocketMic\receptor.log
-├── protocol.py               # Audio format and probe packets shared with the sender
+├── protocol.py               # Generated from ../protocol.json: audio format and probe packets
 ├── requirements.txt          # Python 3.12 dependencies (sounddevice, pystray, Pillow)
 ├── build_exe.ps1             # Builds dist\PocketMicReceptor.exe with PyInstaller
 ├── receptor.spec             # PyInstaller recipe: entry point, tray icon and bundled DLLs

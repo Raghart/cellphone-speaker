@@ -9,7 +9,7 @@ Contexto general y contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
 | Archivo | Responsabilidad |
 | --- | --- |
 | `main.dart` | Arranque de `EmisorApp` y tema. Sin lógica de audio. |
-| `audio/audio_protocol.dart` | Constantes del protocolo (formato, tamaño de paquete, puerto fijo, `CSPKPING`/`CSPKPONG` y cadencia/timeout del latido). Espejo de `receptor/protocol.py`. |
+| `audio/audio_protocol.dart` | Constantes del protocolo (formato, tamaño de paquete, puerto fijo, `CSPKPING`/`CSPKPONG` y cadencia/timeout del latido), generadas desde `../protocol.json` (no editar a mano). |
 | `audio/pcm_packetizer.dart` | `PcmPacketizer`: acumula trozos arbitrarios y emite bloques de tamaño fijo. |
 | `audio/audio_level.dart` | `AudioLevelMeter` y `pcm16Level`/`pcm16Rms`: nivel de volumen actual (RMS en dBFS) suavizado a partir del PCM para el visualizador de audio de la UI. |
 | `audio/link_metrics.dart` | `AudioLinkMetrics` y `LinkMetricsTracker`: latencia, pérdida y calidad del enlace a partir del latido. |
@@ -211,9 +211,11 @@ Contexto general y contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
 
 ## Pruebas y verificación
 
-Se prueban el empaquetador, el nivel de audio, las métricas del enlace, el
-formateo del tiempo de streaming y el mapeo de errores a mensajes seguros; no
-hay tests de socket ni de UI:
+Se prueban el empaquetador, las constantes generadas del protocolo, el nivel de
+audio, las métricas del enlace, el formateo del tiempo de streaming y el mapeo
+de errores a mensajes seguros; no hay tests de socket ni de UI. El contrato vive
+en `../protocol.json`: si cambia, regenera con `python tools/generate_protocol.py`
+desde la raíz (CI verifica con `--check` que no haya desalineación).
 
 ```bash
 cd mobile_emisor

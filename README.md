@@ -79,6 +79,25 @@ Each component is run from source following its own README. Start the receiver f
 - **Sender (Android / Flutter):** see [`mobile_emisor/README.md`](mobile_emisor/README.md). The detailed development guide is in [`mobile_emisor/docs/development.md`](mobile_emisor/docs/development.md): toolchain requirements, dependencies, `flutter run`, tests and APK packaging.
 - **Receiver (Windows / Python):** see [`receptor/README.md`](receptor/README.md): Python dependencies, running from source, tests, `.exe` packaging, log file and firewall troubleshooting.
 
+## Shared protocol
+
+The sender and receiver share the audio format, UDP port, probe packets and heartbeat timings. To prevent them from drifting apart, [`protocol.json`](protocol.json) is the single source of truth. Two generated files expose those constants to each app:
+
+- `receptor/protocol.py` (Python receiver)
+- `mobile_emisor/lib/audio/audio_protocol.dart` (Dart sender)
+
+Do not edit the generated files by hand. Change `protocol.json` and run:
+
+```bash
+python tools/generate_protocol.py
+```
+
+The script uses only the Python standard library, validates the contract and derives `SAMPLE_WIDTH_BYTES` and `BYTES_PER_PACKET` (1920 bytes with the current format). Generated files are committed so both apps build without running the script. 
+
+To verify they are in sync, run:
+
+`python tools/generate_protocol.py --check`
+
 ## Design decisions
 
 - **Transport protocol: UDP.** It prioritizes low latency over reliability; losing the occasional packet is tolerated rather than introducing delays. It is implemented with `dart:io`'s `RawDatagramSocket` (no extra dependencies), repacketizing the PCM into fixed-size packets.
@@ -102,6 +121,8 @@ Each component is run from source following its own README. Start the receiver f
 pocketmic/
 ├── mobile_emisor/        # Android sender: Flutter/Dart + Android project (Kotlin/Gradle)
 ├── receptor/             # Windows receiver: Python 3.12 (packaged with PyInstaller)
+├── protocol.json         # Source of truth for the shared protocol contract
+├── tools/                # Protocol generator and its tests
 ├── README.md             # General documentation and protocol contract
 ├── AGENTS.md             # Guide for agents/contributors
 └── LICENSE               # Project license

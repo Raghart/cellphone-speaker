@@ -1,0 +1,11 @@
+{
+  "sample_rate": 48000,
+  "channels": 1,
+  "bits_per_sample": 16,
+  "packet_duration_ms": 20,
+  "port": 5005,
+  "ping_packet": "CSPKPING",
+  "pong_packet": "CSPKPONG",
+  "heartbeat_interval_ms": 1000,
+  "heartbeat_timeout_ms": 3000
+}
