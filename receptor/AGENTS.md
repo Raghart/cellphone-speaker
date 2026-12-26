@@ -1,140 +1,63 @@
 # AGENTS.md — Receptor (Python/Windows)
 
-Aplicación de Windows que escucha al emisor por UDP y reproduce el PCM en
-VB-CABLE. Hay una única versión: el mismo punto de entrada se ejecuta desde el
-código fuente y es el que se empaqueta como `.exe`. Contexto general y
-contrato de protocolo: [`../AGENTS.md`](../AGENTS.md) y
-[`../README.md`](../README.md). Aquí solo el detalle del receptor.
+Aplicación de Windows que recibe PCM del emisor por UDP y lo reproduce en VB-CABLE. Este archivo resume la estructura y las reglas técnicas para modificarla; el contrato compartido y el contexto general están en [`../AGENTS.md`](../AGENTS.md), [`../README.md`](../README.md) y [`../docs/architecture.md`](../docs/architecture.md). El uso, requisitos e instalación están en [`README.md`](README.md).
 
-## Estructura
+## Mapa del código
 
-| Archivo | Responsabilidad |
+| Ruta | Responsabilidad |
 | --- | --- |
-| `receptor.py` | Único punto de entrada: arranca el log, inicia el receptor y la bandeja, y avisa de errores fatales. |
-| `tray.py` | Icono `pystray` de la bandeja: abrir log, abrir carpeta del log y detener el receptor. |
-| `assets/pocketMicLogo.png` | Copia circular del logo del emisor usada solo como icono de la bandeja. |
-| `log_config.py` | Configura el log rotativo en `%LOCALAPPDATA%\PocketMic\receptor.log`. |
-| `receptor.spec` | Configuración de PyInstaller: un único `.exe` sin consola con el icono de bandeja incluido. |
-| `build_exe.ps1` | Script de Windows que genera `dist/PocketMicReceptor.exe`. |
-| `protocol.py` | Constantes del protocolo, generadas desde `../protocol.json` (no editar a mano). |
-| `audio/vb_cable.py` | Busca, ordena, valida y elige la salida de VB-CABLE. |
-| `audio/playback.py` | `play_audio_bytes` (validación puntual) y `CableStreamPlayer` (flujo continuo con búfer). |
-| `net/udp_receiver.py` | Socket UDP, respuesta a `CSPKPING` y entrega del PCM al reproductor. |
-| `tests/` | Tests locales con `sounddevice` simulado. |
+| `receptor.py` | Único punto de entrada: configura el log, resuelve VB-CABLE, abre reproductor y receptor, inicia la bandeja y avisa de errores fatales. |
+| `tray.py` | Icono `pystray` y menú de bandeja: abrir log, abrir carpeta del log y detener el receptor. |
+| `log_config.py` | Configuración del log rotativo en `%LOCALAPPDATA%\PocketMic\receptor.log` (consola al ejecutar desde fuente, archivo en el `.exe`). |
+| `protocol.py` | Constantes del protocolo generadas desde `../protocol.json`; no editar a mano. |
+| `audio/vb_cable.py` | Busca candidatos de VB-CABLE, elige el formato compatible y valida la salida. |
+| `audio/playback.py` | `play_audio_bytes()` para validar con un silencio y `CableStreamPlayer` para el flujo continuo con búfer. |
+| `net/udp_receiver.py` | Socket UDP en `0.0.0.0:5005`: responde `CSPKPING` con `CSPKPONG` y entrega al reproductor solo paquetes de tamaño exacto. |
+| `assets/pocketMicLogo.png` | Icono circular propio de la bandeja; no tocar las imágenes de `mobile_emisor/assets/logo/`. |
+| `receptor.spec`, `build_exe.ps1` | Empaquetado con PyInstaller en `dist/PocketMicReceptor.exe`. |
+| `pyproject.toml` | Configuración de Ruff (`target-version = "py312"`, reglas `E4/E7/E9/F`, excluye `build/` y `dist/`). |
+| `tests/` | Tests locales con `sounddevice` simulado mediante `tests/_support.py`. |
 
 ## Flujo de datos
 
-1. `receptor.py` configura el log (`log_config.py`) y registra el arranque.
-2. `resolve_cable_output(required_sample_rate=SAMPLE_RATE)` exige 48 kHz y
-   valida la salida; se registra el dispositivo elegido.
-3. Se abre `CableStreamPlayer` y `UdpAudioReceiver` en `0.0.0.0:5005` (fijos,
-   sin CLI ni argumentos) y se registra la dirección de escucha.
-4. `receptor.py` inicia `TrayApp` (`tray.py`) en modo desacoplado y lanza
-   `UdpAudioReceiver.serve_forever()` en un hilo de fondo. El hilo principal
-   espera a que termine la recepción para poder atender Ctrl+C. La bandeja está
-   activa mientras dura la recepción, también si Windows lanzó el `.exe` al
-   arrancar. Su menú permite abrir el log, abrir su carpeta y detener el
-   receptor; al detenerlo se cierra el socket, el hilo de recepción termina y
-   se quita el icono.
-5. `UdpAudioReceiver.serve_forever()` recibe datagramas con timeout de 0.5 s
-   (para atender `close()` aunque no llegue audio). Si el dato es `PING_PACKET`,
-   responde `PONG_PACKET` al remitente y no reproduce nada. Esa respuesta sirve
-   para el descubrimiento por broadcast y para el latido periódico que el emisor
-   envía mientras transmite; no hay que distinguir ambos usos.
-6. Solo si `len(data) == BYTES_PER_PACKET` (1920) llama a `player.write()`.
-   Cualquier otro tamaño se descarta en silencio.
-7. Cambiar de dirección de origen se trata como emisor nuevo: resetea el
-   reproductor y registra `Emisor conectado`. Al cambiar de emisor o cerrar se
-   registra `Emisor desconectado`.
-8. `close()` cierra el socket; al terminar se cierran reproductor y socket y se
-   registran las advertencias de búfer (descarte por retraso o underflow).
+1. `receptor.py` configura el log, exige una salida VB-CABLE válida a 48 kHz mediante `resolve_cable_output(required_sample_rate=SAMPLE_RATE)` y registra el dispositivo elegido. Si no encuentra o no puede validar VB-CABLE, el arranque falla.
+2. Abre `CableStreamPlayer` y un `UdpAudioReceiver` en `0.0.0.0:5005` (puerto y host fijos, sin CLI ni argumentos) y registra la dirección de escucha.
+3. `TrayApp.start()` corre el bucle de `pystray` desacoplado en su propio hilo (`run_detached`) para dejar libre el hilo principal y atender Ctrl+C; la recepción corre en otro hilo de fondo. Al detenerla desde la bandeja o al terminar la recepción se cierra el socket, se espera al hilo de recepción y se quita el icono.
+4. `UdpAudioReceiver.serve_forever()` recibe con timeout de 0.5 s para atender `close()` aunque no llegue audio. Si el datagrama es exactamente `PING_PACKET`, responde `PONG_PACKET` al remitente y no reproduce nada; ese mismo intercambio sirve para el descubrimiento y para el latido del emisor.
+5. Solo los datagramas de exactamente `BYTES_PER_PACKET` bytes se pasan a `CableStreamPlayer.write()`; cualquier otro tamaño se descarta. Un cambio de dirección de origen se trata como emisor nuevo: se resetea el reproductor y se registran `Emisor conectado`/`Emisor desconectado`.
+6. Al cerrar se liberan reproductor y socket y se registran las advertencias de búfer (`report()`): frames descartados por retraso acumulado o underflows.
 
-## Convenciones y puntos delicados del receptor
+## Invariantes y puntos delicados
 
-- **VB-CABLE es obligatorio.** No hay respaldo a la salida física. Si no se
-  encuentra `CABLE Input` o falla la validación, el arranque falla. No añadas un
-  fallback silencioso.
-- **Selección de dispositivo:** `resolve_cable_output` ordena candidatos por
-  `HOST_API_PREFERENCE` (WASAPI → WDM-KS → DirectSound → MME) y prueba cada uno
-  reproduciendo 100 ms de silencio como validación.
-- **Formato de salida:** `pick_playback_format` usa 2 canales si el dispositivo
-  los admite y exige 48 kHz. `convert_channels` duplica mono a estéreo; no
-  soporta reducción de canales.
-- **Búfer continuo:** `CableStreamPlayer` espera un prebúfer de 100 ms antes de
-  sonar, y si supera 500 ms descarta los frames más antiguos para no acumular
-  latencia. El callback de PortAudio corre en su hilo: todo acceso al búfer va
-  bajo `self._lock`, y los bytes descartados deben ser múltiplos de frame.
-- **Reproducción puntual:** `play_audio_bytes` usa callback (WDM-KS no admite
-  escritura bloqueante) y falla si detecta underflow.
-- **Logs:** los eventos importantes van a `receptor.log` con `logging`
-  (`INFO`/`WARNING`/`ERROR`). No se registran contadores de paquetes ni bytes
-  recibidos: eso era ruido de desarrollo. Se mantienen arranque, dispositivo
-  VB-CABLE, dirección de escucha, conexión/desconexión del emisor, fallos al
-  responder el sondeo, advertencias de audio y errores fatales con traza. El log
-  rota a 1 MB con 3 respaldos. Al ejecutar desde el código fuente se escribe solo
-  en consola (no se crea el archivo); el `.exe` empaquetado (`sys.frozen`) escribe
-  solo al archivo. Si no puede arrancar, muestra un `MessageBox` nativo de Windows
-  con el error.
-- **Sin CLI ni TTS:** la única versión solo escucha en `0.0.0.0:5005`; no hay
-  argumentos, modo texto ni dependencia de PowerShell.
-- **Bandeja (`tray.py`):** el bucle de mensajes de Windows de `pystray` corre
-  desacoplado en su propio hilo (`run_detached`) para que el hilo principal
-  quede libre y Ctrl+C detenga el receptor desde la consola; la recepción va en
-  otro hilo de fondo y la bandeja se detiene cuando termina la recepción. El icono es una copia
-  circular propia en `receptor/assets/pocketMicLogo.png`; no se modifican las
-  imágenes de `mobile_emisor/assets/logo/`. El primer ítem del menú es
-  predeterminado (abre el log). Si no existe el log (ejecución desde código
-  fuente) o la apertura falla, se avisa con una notificación de la bandeja en
-  vez de tumbar el receptor. No se crea un segundo proceso.
-- **WSL:** el receptor debe ejecutarse con el Python de Windows (`py.exe -3.12`)
-  porque WSL no abre los dispositivos de audio de Windows. Los tests sí corren
-  en WSL/Linux.
+- **VB-CABLE es obligatorio.** No hay salida de respaldo. Si `CABLE Input` no existe o falla la validación, el receptor termina con error; no agregues un fallback silencioso.
+- **Selección de dispositivo:** `resolve_cable_output` ordena los candidatos según `HOST_API_PREFERENCE` (WASAPI → WDM-KS → DirectSound → MME) y valida cada uno reproduciendo 100 ms de silencio. `pick_playback_format` exige 48 kHz y usa estéreo si el dispositivo lo admite; `convert_channels` solo duplica mono a estéreo (no reduce canales).
+- **Búfer continuo:** `CableStreamPlayer` espera 100 ms de prebúfer antes de sonar y, si acumula más de 500 ms, descarta los frames más antiguos completos. El callback de PortAudio corre en su propio hilo: todo acceso al búfer pasa por `self._lock` y cualquier recorte debe ser múltiplo de frame. `play_audio_bytes` usa callback porque WDM-KS no admite escritura bloqueante y falla si detecta underflow.
+- **Logs:** registra solo eventos diagnósticos (arranque, dispositivo, dirección de escucha, conexión/desconexión, fallos al responder el sondeo, advertencias de audio y errores fatales con traza). No agregues contadores por paquete ni resúmenes de bytes: eran ruido de desarrollo. La configuración de consola/archivo y la rotación viven en `log_config.py`; no las dupliques en otros módulos.
+- **Sin CLI ni versiones alternativas:** una sola versión que escucha en `0.0.0.0:5005` y se empaqueta con PyInstaller. No agregues argumentos, modo texto ni dependencias de PowerShell en tiempo de ejecución.
+- **Bandeja:** el primer ítem del menú es el predeterminado (abrir log). Si el log o su carpeta no existen, o si abrir falla, se avisa con una notificación de la bandeja en lugar de tumbar el receptor. `receptor.py` sigue siendo el único punto de entrada y no se lanza un segundo proceso.
+- **Empaquetado:** el `.spec` debe seguir incluyendo `sounddevice`, `_sounddevice_data` (DLL de PortAudio), el backend `pystray._win32` y el icono circular. No se genera al correr los tests; los pasos para construir el `.exe` están en [`README.md`](README.md#packaging).
+- **WSL:** el receptor real debe ejecutarse con el Python de Windows (`py.exe -3.12`) porque WSL no accede a los dispositivos de audio de Windows. Los tests sí pueden correr en WSL/Linux.
+- **Protocolo compartido:** no edites `protocol.py` a mano; cambia `../protocol.json` y ejecuta `python tools/generate_protocol.py` desde la raíz.
 
-## Empaquetado (`.exe`)
+## Linting, pruebas y verificación
 
-`receptor.py` es también el punto de entrada del `.exe`: sin ventana de consola,
-muestra el icono en la bandeja, escucha en `0.0.0.0:5005`, reproduce en
-VB-CABLE y escribe el log en `%LOCALAPPDATA%\PocketMic\receptor.log`.
-
-El empaquetado se prepara con PyInstaller y **no** se genera al ejecutar los
-tests. En Windows:
-
-```powershell
-py -3.12 -m pip install pyinstaller
-cd receptor
-.\build_exe.ps1
-```
-
-El resultado queda en `receptor/dist/PocketMicReceptor.exe`. El spec
-incluye `sounddevice` y `_sounddevice_data` para que la DLL de PortAudio viaje
-dentro del ejecutable, el backend `pystray._win32` y el icono circular
-`assets/pocketMicLogo.png`. `build/` y `dist/` están ignorados por git.
-
-## Pruebas y verificación
-
-Los tests sustituyen `sounddevice` por un doble en memoria (ver
-`tests/_support.py`, que se instala solo al importarlo). Nunca abren VB-CABLE ni
-tocan audio real.
+Ruff es el linter del receptor. En CI se instala `ruff==0.17.0` y se ejecuta `ruff check .` desde `receptor/` junto con los tests en Python 3.12:
 
 ```bash
-# Windows (recomendado para el receptor)
 cd receptor
-py.exe -3.12 -m unittest discover -s tests -v
+python -m pip install "ruff==0.17.0"
+ruff check .
+python -m unittest discover -s tests -v
 ```
 
-Cobertura: sondeo y filtrado UDP, búfer del reproductor (prebúfer, overflow,
-underflow, reset), conversión de canales, flujo extremo a extremo con salida
-simulada, eventos de log del emisor, configuración de ruta/escritura del log y
-bandeja simulada (`test_tray.py`: menú, apertura de log/carpeta y parada sin
-`pystray`/Windows reales). El empaquetado real con PyInstaller no está cubierto.
+En Windows, con el Python del receptor:
 
-`protocol.py` se genera desde `../protocol.json`; si cambias el contrato, edita
-el JSON y ejecuta `python tools/generate_protocol.py` desde la raíz. La
-desalineación se detecta con `python tools/generate_protocol.py --check` y los
-tests de `tools/tests` (en CI).
+```bash
+cd receptor
+py -3.12 -m ruff check .
+py -3.12 -m unittest discover -s tests -v
+```
 
-Prueba real con el Python de Windows: arranca `receptor/receptor.py`, envía
-audio con el emisor y revisa `%LOCALAPPDATA%\PocketMic\receptor.log`
-(`Iniciando receptor`, `Salida VB-CABLE`, `Receptor escuchando`,
-`Emisor conectado`). Comprueba el audio en la aplicación que escucha
-`CABLE Output`.
+Los tests sustituyen `sounddevice` por un doble en memoria (`tests/_support.py`, que se instala al importarlo) y `pystray` por un doble en `test_tray.py`; nunca abren VB-CABLE ni tocan audio real. Cubren el flujo UDP y filtrado por tamaño, el búfer (prebúfer, overflow, underflow, reset), conversión de canales, el arranque/parada de `receptor.py`, el log y la bandeja simulada. El empaquetado real con PyInstaller no está cubierto por tests.
+
+El job `protocol` de CI verifica además `python tools/generate_protocol.py --check` y ejecuta `python -m unittest discover -s tools/tests -v` desde la raíz. Para una prueba real con audio en Windows, arranca `receptor/receptor.py`, envía con el emisor y revisa el log y el audio en la aplicación que escucha `CABLE Output`; el formato del log está documentado en [`README.md`](README.md#log-file).
