@@ -60,6 +60,14 @@ cd receptor
 .\build_exe.ps1
 ```
 
+## Concurrency & buffering
+
+The receiver has to bridge two clocks that do not match: UDP packets arrive in bursts over WiFi, while VB-CABLE consumes audio at a fixed 48 kHz. `CableStreamPlayer` (in `receptor/audio/playback.py`) absorbs that mismatch with a shared buffer between two threads: the network thread appends complete 1920-byte packets to it, and PortAudio's audio callback copies frames out when the device needs them. Both threads access the buffer under the same lock, so neither blocks on the other's I/O. 
+
+Playback waits until 100 ms of audio is buffered before starting, so WiFi jitter does not cause glitches. If audio piles up, the buffer never grows past 500 ms: the oldest whole frames are dropped to keep latency bounded (drops are logged as a warning on shutdown).
+
+A callback is used instead of a blocking write because `sounddevice`'s blocking API is not supported by WDM-KS, the host API through which VB-CABLE is often exposed, and because callbacks follow the device clock, which is what glitch-free playback needs. On the sender side, `PcmPacketizer` does the inverse job: it buffers leftover bytes from microphone chunks so it only emits full 1920-byte packets, keeping the receiver's filter and buffer frame-aligned.
+
 ## Log file
 
 The receiver only logs what helps diagnose the errors that might come up:
